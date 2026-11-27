@@ -1,0 +1,226 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'none'; font-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none';">
+  <title>SafeScrub — 100% Local Browser PII Sanitizer</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar" role="banner">
+      <div class="brand-group">
+        <div class="brand-mark" aria-hidden="true">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
+            <path d="m9 12 2 2 4-4"/>
+          </svg>
+        </div>
+        <div>
+          <h1 class="brand-title">SafeScrub</h1>
+          <p class="brand-subtitle">Zero-Network Client-Side PII Sanitizer</p>
+        </div>
+      </div>
+
+      <div class="privacy-badges" aria-label="Privacy and Security Guarantees">
+        <span class="privacy-pill privacy-pill-strong" title="Content-Security-Policy connect-src 'none' active. All detection and redaction execute locally in browser memory.">
+          <span class="pill-dot" aria-hidden="true"></span>
+          100% local, nothing is uploaded
+        </span>
+        <span class="privacy-pill privacy-pill-muted">
+          CSP: connect-src 'none' &bull; RAM-only
+        </span>
+      </div>
+    </header>
+
+    <main class="workspace" id="main-content">
+      <!-- Toolbar: Input Actions & Redaction Mode -->
+      <section class="control-panel" aria-label="Sanitization Controls">
+        <div class="control-row">
+          <div class="input-actions" role="group" aria-label="Input Sources">
+            <button type="button" id="btn-sample" class="btn btn-primary">
+              Load sample noisy text
+            </button>
+            <label for="file-input" class="btn btn-secondary file-btn" tabindex="0" role="button" aria-label="Upload .txt or .csv file">
+              Upload .txt / .csv
+            </label>
+            <input type="file" id="file-input" accept=".txt,.csv" class="sr-only">
+            <button type="button" id="btn-clear" class="btn btn-danger-ghost">
+              Clear
+            </button>
+          </div>
+
+          <div class="mode-group">
+            <span class="control-label" id="mode-label">Redaction Mode</span>
+            <div class="segmented" role="radiogroup" aria-labelledby="mode-label">
+              <button type="button" class="seg-btn is-active" role="radio" aria-checked="true" data-mode="full">
+                Full Mask
+              </button>
+              <button type="button" class="seg-btn" role="radio" aria-checked="false" data-mode="partial">
+                Partial Mask
+              </button>
+              <button type="button" class="seg-btn" role="radio" aria-checked="false" data-mode="pseudonym">
+                Pseudonymize
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div class="control-row filter-row">
+          <div class="filter-header">
+            <span class="control-label" id="filter-label">Active Detectors</span>
+            <span class="control-hint">Toggle types to include or exclude from redaction</span>
+          </div>
+          <div class="type-chips" id="type-chips" role="group" aria-labelledby="filter-label"></div>
+        </div>
+      </section>
+
+      <!-- Status / File Warning / Error Banner -->
+      <div id="alert-banner" class="alert-banner" role="alert" aria-live="polite" hidden></div>
+
+      <!-- Audit & Residual Bar -->
+      <section class="audit-bar" aria-label="Audit Summary and Verification">
+        <div class="audit-metrics">
+          <div class="metric-card">
+            <span class="metric-label">Redacted</span>
+            <strong class="metric-value" id="stat-total">0</strong>
+          </div>
+          <div class="metric-card metric-shield" title="Look-alike 13-19 digit numbers rejected by the Luhn checksum gate">
+            <span class="metric-label">Luhn Shield (Rejected)</span>
+            <strong class="metric-value" id="stat-luhn">0</strong>
+          </div>
+          <div class="metric-card">
+            <span class="metric-label">Process Time</span>
+            <strong class="metric-value" id="stat-time">0 ms</strong>
+          </div>
+          <div class="metric-card">
+            <span class="metric-label">Characters (In &rarr; Out)</span>
+            <strong class="metric-value" id="stat-chars">0 &rarr; 0</strong>
+          </div>
+        </div>
+
+        <div id="residual-badge" class="residual-badge residual-clean" role="status" aria-live="polite">
+          &#9989; 0 sensitive items remain
+        </div>
+      </section>
+
+      <!-- Side-by-Side Diff Panes -->
+      <section class="diff-grid" id="drop-zone" aria-label="Live Diff Workspace">
+        <div class="drop-overlay" id="drop-overlay" aria-hidden="true">
+          <div class="drop-overlay-box">Drop .txt or .csv file to scan locally</div>
+        </div>
+
+        <!-- Left Pane: Original -->
+        <article class="pane" aria-labelledby="orig-heading">
+          <header class="pane-header">
+            <div class="pane-title-wrap">
+              <h2 class="pane-title" id="orig-heading">Original Input</h2>
+              <span class="source-pill" id="source-pill">Empty</span>
+            </div>
+            <div class="pane-actions">
+              <div class="view-toggle" role="group" aria-label="Original Pane View">
+                <button type="button" id="btn-view-diff" class="view-btn" aria-pressed="false">
+                  Highlighted Diff
+                </button>
+                <button type="button" id="btn-view-edit" class="view-btn is-active" aria-pressed="true">
+                  Edit Raw Text
+                </button>
+              </div>
+            </div>
+          </header>
+
+          <div class="legend-bar" id="legend-bar" aria-label="Entity Highlight Legend"></div>
+
+          <div class="pane-body">
+            <textarea
+              id="raw-input"
+              class="raw-textarea"
+              spellcheck="false"
+              aria-label="Paste text or drop a .txt or .csv file here"
+              placeholder="Paste sensitive logs, CSV rows, support tickets, or drag &amp; drop a .txt / .csv file here.&#10;&#10;Nothing leaves your browser — press 'Load sample noisy text' above to try immediately."
+            ></textarea>
+            <div
+              id="original-diff"
+              class="diff-surface"
+              tabindex="0"
+              role="region"
+              aria-label="Original text with highlighted PII entities"
+              hidden
+            ></div>
+          </div>
+        </article>
+
+        <!-- Right Pane: Sanitized -->
+        <article class="pane" aria-labelledby="sanitized-heading">
+          <header class="pane-header">
+            <div class="pane-title-wrap">
+              <h2 class="pane-title" id="sanitized-heading">Sanitized Output</h2>
+              <span class="source-pill" id="mode-pill">Mode: Full Mask</span>
+            </div>
+            <div class="pane-actions export-actions">
+              <button type="button" id="btn-copy" class="btn btn-sm btn-secondary" disabled>
+                Copy sanitized text
+              </button>
+              <button type="button" id="btn-download-file" class="btn btn-sm btn-primary" disabled>
+                Download sanitized file
+              </button>
+              <button type="button" id="btn-download-audit" class="btn btn-sm btn-secondary" disabled>
+                Download audit report (JSON)
+              </button>
+            </div>
+          </header>
+
+          <div class="preview-note" id="preview-note" hidden></div>
+
+          <div class="pane-body">
+            <div
+              id="sanitized-diff"
+              class="diff-surface"
+              tabindex="0"
+              role="region"
+              aria-label="Sanitized output preview with replacement highlights"
+            >
+              <span class="empty-placeholder">Sanitized output will appear here in real time.</span>
+            </div>
+          </div>
+        </article>
+      </section>
+
+      <!-- Pseudonym Table (shown only in Pseudonymize mode when entries exist) -->
+      <section class="pseudo-section" id="pseudo-section" aria-labelledby="pseudo-heading" hidden>
+        <div class="pseudo-header">
+          <div>
+            <h2 class="pseudo-title" id="pseudo-heading">In-Memory Pseudonym Registry</h2>
+            <p class="pseudo-subtitle">Consistent normalized placeholders for this session only. Raw PII values are never stored or displayed here.</p>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table class="pseudo-table">
+            <thead>
+              <tr>
+                <th scope="col">Placeholder</th>
+                <th scope="col">Entity Type</th>
+                <th scope="col">Occurrences</th>
+              </tr>
+            </thead>
+            <tbody id="pseudo-tbody"></tbody>
+          </table>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Accessible Floating Entity Inspector Popover -->
+  <div id="entity-tooltip" class="entity-tooltip" role="tooltip" hidden>
+    <div class="tooltip-row">
+      <span class="tooltip-type" id="tooltip-type"></span>
+      <span class="tooltip-badge" id="tooltip-badge"></span>
+    </div>
+    <div class="tooltip-rep" id="tooltip-rep"></div>
+  </div>
+
+  <script src="core.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
